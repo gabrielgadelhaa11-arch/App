@@ -1,0 +1,26 @@
+name: Compilar APK
+on:
+  release:
+    types: [published]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Baixar, descompactar e compilar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ github.event.release.tag_name }}" -R "${{ github.repository }}" -p '*.zip'
+          unzip -q '*.zip' -d projeto
+          cd "$(dirname "$(find projeto -name 'settings.gradle*' | head -n1)")"
+          if [ -f gradlew ]; then bash gradlew assembleDebug; else gradle assembleDebug; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meu-apk
+          path: projeto/**/*.apk
