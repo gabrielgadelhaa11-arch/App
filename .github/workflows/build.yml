@@ -3,6 +3,9 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -12,15 +15,19 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - name: Baixar, descompactar e compilar
+      - name: Baixar, compilar e publicar o APK
         env:
           GH_TOKEN: ${{ github.token }}
+          CHAVE_B64: ${{ secrets.CHAVE_B64 }}
+          CHAVE_SENHA: ${{ secrets.CHAVE_SENHA }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
-          gh release download "${{ github.event.release.tag_name }}" -R "${{ github.repository }}" -p '*.zip'
+          if [ -z "$CHAVE_B64" ] || [ -z "$CHAVE_SENHA" ]; then echo "Faltam os segredos CHAVE_B64 e CHAVE_SENHA"; exit 1; fi
+          echo "$CHAVE_B64" | base64 -d > "$RUNNER_TEMP/chave.p12"
+          export CHAVE_ARQUIVO="$RUNNER_TEMP/chave.p12"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.zip'
           unzip -q '*.zip' -d projeto
           cd "$(dirname "$(find projeto -name 'settings.gradle*' | head -n1)")"
           if [ -f gradlew ]; then bash gradlew assembleDebug; else gradle assembleDebug; fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: meu-apk
-          path: projeto/**/*.apk
+          cp "$(find . -path '*outputs/apk/debug/*.apk' | head -n1)" ChavinhoMODS.apk
+          gh release upload "$TAG" ChavinhoMODS.apk -R "$GITHUB_REPOSITORY" --clobber
