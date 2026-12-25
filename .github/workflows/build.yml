@@ -1,4 +1,5 @@
 name: Compilar APK
+
 on:
   release:
     types: [published]
@@ -10,24 +11,48 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-java@v4
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Baixar, compilar e publicar o APK
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Baixar ZIP, compilar e anexar APK nos Assets
         env:
           GH_TOKEN: ${{ github.token }}
           CHAVE_B64: ${{ secrets.CHAVE_B64 }}
           CHAVE_SENHA: ${{ secrets.CHAVE_SENHA }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          if [ -z "$CHAVE_B64" ] || [ -z "$CHAVE_SENHA" ]; then echo "Faltam os segredos CHAVE_B64 e CHAVE_SENHA"; exit 1; fi
+          set -e
+          if [ -z "$CHAVE_B64" ] || [ -z "$CHAVE_SENHA" ]; then
+            echo "Faltam os segredos CHAVE_B64 e CHAVE_SENHA"
+            exit 1
+          fi
+          
           echo "$CHAVE_B64" | base64 -d > "$RUNNER_TEMP/chave.p12"
           export CHAVE_ARQUIVO="$RUNNER_TEMP/chave.p12"
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.zip'
-          unzip -q '*.zip' -d projeto
-          cd "$(dirname "$(find projeto -name 'settings.gradle*' | head -n1)")"
-          if [ -f gradlew ]; then bash gradlew assembleDebug; else gradle assembleDebug; fi
-          cp "$(find . -path '*outputs/apk/debug/*.apk' | head -n1)" ChavinhoMODS.apk
-          gh release upload "$TAG" ChavinhoMODS.apk -R "$GITHUB_REPOSITORY" --clobber
+          
+          sleep 5
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.zip' -D "$RUNNER_TEMP/zip_baixado"
+          unzip -q "$RUNNER_TEMP/zip_baixado/"*.zip -d "$RUNNER_TEMP/projeto"
+          
+          cd "$(dirname "$(find "$RUNNER_TEMP/projeto" -name 'settings.gradle*' | head -n1)")"
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
+          
+          APK_GERADO="$(find . -path '*outputs/apk/debug/*.apk' | head -n1)"
+          if [ -z "$APK_GERADO" ]; then
+            echo "Erro: Nenhum APK foi gerado na compilação."
+            exit 1
+          fi
+          
+          cp "$APK_GERADO" "$RUNNER_TEMP/ChavinhoMODS.apk"
+          gh release upload "$TAG" "$RUNNER_TEMP/ChavinhoMODS.apk" -R "$GITHUB_REPOSITORY" --clobber
